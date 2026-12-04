@@ -23,7 +23,8 @@
 14. [Phase 8 — Jarvis Reference Mapping](#phase-8--jarvis-reference-mapping)
 15. [Phase 9 — Build Sequence & Milestones](#phase-9--build-sequence--milestones)
 16. [Phase 10 — Testing](#phase-10--testing)
-17. [Optional Enhancements](#optional-enhancements)
+17. [Observability (LangSmith)](#observability-langsmith)
+18. [Optional Enhancements](#optional-enhancements)
 
 ---
 
@@ -773,6 +774,34 @@ Phase 7  →  Wire document branch; end-to-end tests
 
 ---
 
+## Observability (LangSmith)
+
+[LangSmith](https://smith.langchain.com) is used for **runtime tracing** of LLM and LangGraph work. Enable via `.env` (`LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, optional `LANGSMITH_PROJECT=rag-project`). `app/config.py` loads `.env` with `load_dotenv()` so LangChain picks up these variables at startup.
+
+### What we track in LangSmith
+
+| Area | What appears in LangSmith | Where in code |
+|------|---------------------------|---------------|
+| **End-to-end ask** | One top-level run per `POST /ask` | `graph.ainvoke()` in `app/api/routes.py` |
+| **Run labels** | `run_name`: `agentic_rag_ask`; `tags`: `agentic-rag`, `ask`; `metadata`: `workflow_id`, `question_preview` (truncated); `thread_id` = `workflow_id` for graph checkpointing | `build_invoke_config()` in `app/api/routes.py` |
+| **LangGraph nodes** | Nested spans for the workflow (planner, inspect, generate_pandas, executor, RAG nodes, analyst, etc.) when tracing is enabled | LangGraph + LangChain integration |
+| **LLM calls** | Chat completions from Agent 1 / Pandas generator / fix-query / document answer / data analyst | `ChatOpenAI` via `app/llm/openai_client.py` |
+| **Embeddings** | Embedding calls used for ingest, retrieval, and semantic cache | `OpenAIEmbeddings` in `app/llm/openai_client.py` |
+| **Tabular tools** | Tool spans for dataset inspection and Pandas execution | `@traceable` on `get_dataframe_info()` and `run_query_data()` in `app/tools/dataframe_tools.py` |
+
+### What we do *not* send to LangSmith (by default)
+
+| Area | Where it lives instead |
+|------|------------------------|
+| **Per-node audit log** | `metadata.agent_trace` in `WorkflowState` (timestamps, node name, route, shape, errors, etc.) — exposed via `GET /workflow/{workflow_id}` |
+| **Workflow persistence** | LangGraph `AsyncSqliteSaver` on `data/workflows.db` (resume/inspect state, not LangSmith) |
+| **Document text loading** | `load_document_text()` in `app/tools/document_tools.py` (plain Python; add `@traceable` if needed) |
+| **Vector store / SQLite cache** | ChromaDB and `data/cache.db` operations (no LangSmith spans unless wrapped later) |
+
+LangSmith and `agent_trace` are **complementary**: LangSmith is for cross-run debugging, latency, and LLM inputs/outputs; `agent_trace` stays the in-app, API-returned step log for a single workflow.
+
+---
+
 ## Optional Enhancements
 
 - **LangGraph checkpointing** — `SqliteSaver` to pause/resume workflows
@@ -800,3 +829,4 @@ Phase 7  →  Wire document branch; end-to-end tests
 | File storage | Local `data/uploads/` — no cloud |
 | API | FastAPI (`/upload`, `/ingest`, `/ask`) |
 | Init state | `init_workflow` node (no separate backend) |
+| Observability | LangSmith (LLM, graph, tabular tools) + local `agent_trace` in state |
