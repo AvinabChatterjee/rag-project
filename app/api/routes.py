@@ -96,8 +96,24 @@ class WorkflowDetailResponse(BaseModel):
     state: dict[str, Any]
 
 
-def build_invoke_config(workflow_id: str) -> dict:
-    return {"configurable": {"thread_id": workflow_id}}
+def _question_preview(question: str, max_len: int = 120) -> str:
+    condensed = " ".join(question.strip().split())
+    if len(condensed) <= max_len:
+        return condensed
+    return f"{condensed[: max_len - 3]}..."
+
+
+def build_invoke_config(workflow_id: str, *, question: str | None = None) -> dict[str, Any]:
+    metadata: dict[str, Any] = {"workflow_id": workflow_id}
+    if question is not None:
+        metadata["question_preview"] = _question_preview(question)
+
+    return {
+        "configurable": {"thread_id": workflow_id},
+        "run_name": "agentic_rag_ask",
+        "tags": ["agentic-rag", "ask"],
+        "metadata": metadata,
+    }
 
 
 def build_ask_input_state(
@@ -218,7 +234,7 @@ async def ask(request: AskRequest) -> AskResponse:
         graph = get_rag_graph()
         final_state = await graph.ainvoke(
             input_state,
-            build_invoke_config(workflow_id),
+            build_invoke_config(workflow_id, question=request.question),
         )
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

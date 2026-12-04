@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+from langsmith import traceable
 
 from app.utils.file_utils import detect_file_type, validate_local_file
 
@@ -101,6 +102,7 @@ def _execute_pandas_query(df: pd.DataFrame, query: str) -> Any:
         return None
 
 
+@traceable(run_type="tool", name="run_query_data")
 def run_query_data(
     file_path: str,
     query: str,
@@ -128,6 +130,7 @@ def run_query_data(
         }
 
 
+@traceable(run_type="tool", name="get_dataframe_info")
 def get_dataframe_info(file_path: str, sheet_name: str | None = None) -> dict[str, Any]:
     """
     Inspect a local CSV/Excel file for Agent 1 (Query Planner).
